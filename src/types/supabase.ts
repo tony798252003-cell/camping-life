@@ -155,6 +155,7 @@ export type Database = {
       camping_trips: {
         Row: {
           altitude: number | null
+          camp_group_trip_id: string | null
           campsite_id: number | null
           campsite_name: string | null
           cleanliness: number | null
@@ -194,6 +195,7 @@ export type Database = {
         }
         Insert: {
           altitude?: number | null
+          camp_group_trip_id?: string | null
           campsite_id?: number | null
           campsite_name?: string | null
           cleanliness?: number | null
@@ -233,6 +235,7 @@ export type Database = {
         }
         Update: {
           altitude?: number | null
+          camp_group_trip_id?: string | null
           campsite_id?: number | null
           campsite_name?: string | null
           cleanliness?: number | null
