@@ -24,11 +24,12 @@ export type SyncPatch = Partial<Pick<NewCampingTrip,
 
 export interface NewItem { source: CampGroupTrip; campsite: SyncCampsite | null }
 export interface ChangedItem {
+  key: string // 日期和營區分開勾選：想改日期時不必連營區一起換
+  kind: 'date' | 'campsite'
   source: CampGroupTrip
   local: SyncLocalTrip
   campsite: SyncCampsite | null
-  dateChanged: boolean
-  campsiteChanged: boolean
+  sure: boolean // false：可能只是名稱寫法不同，預設不勾
   patch: SyncPatch
 }
 export interface DuplicateItem {
@@ -97,13 +98,35 @@ function isSameCampsite(source: CampGroupTrip, campsite: SyncCampsite | null, lo
   return sameCampsiteName(source.campsite.name, localCampsiteName(local))
 }
 
+// 已經對應的行程要用嚴格比對：互相包含的名稱（「森林」→「皇后鎮森林」）可能是真的換營區，要列出來
+function campsiteChange(source: CampGroupTrip, campsite: SyncCampsite | null, local: SyncLocalTrip): 'none' | 'unsure' | 'sure' {
+  if (campsite && local.campsite_id != null) return campsite.id === local.campsite_id ? 'none' : 'sure'
+  const a = source.campsite.name
+  const b = localCampsiteName(local)
+  if (a.trim() === b.trim() || (normalizeCampsiteName(a) !== '' && normalizeCampsiteName(a) === normalizeCampsiteName(b))) return 'none'
+  // 本地已連到圖鑑、來源卻對不到圖鑑：照單全收會清掉正確的營區連結
+  return local.campsite_id != null || sameCampsiteName(a, b) ? 'unsure' : 'sure'
+}
+
 export function buildSyncPlan(sources: CampGroupTrip[], allLocals: SyncLocalTrip[], campsites: SyncCampsite[]): SyncPlan {
   const plan: SyncPlan = { added: [], changed: [], duplicates: [], unchanged: [], missing: [] }
   const byId = new Map(allLocals.map((t) => [t.id, t]))
   // 對應過的行程後來被合併進另一筆：改看留下來的那筆，不要再新增一次
-  const survivor = (t: SyncLocalTrip) => (t.merged_into_id == null ? t : byId.get(t.merged_into_id) ?? t)
+  const survivor = (t: SyncLocalTrip) => {
+    const seen = new Set<number>()
+    let cur = t
+    while (cur.merged_into_id != null && !seen.has(cur.id)) {
+      seen.add(cur.id)
+      const next = byId.get(cur.merged_into_id)
+      if (!next) break
+      cur = next
+    }
+    return cur
+  }
+  const sourceIds = new Set(sources.map((s) => s.id))
   const linked = new Map(allLocals.filter((t) => t.camp_group_trip_id).map((t) => [t.camp_group_trip_id!, t]))
-  const linkedIds = new Set([...linked.values()].map((t) => survivor(t).id))
+  // 來源團已消失的行程仍可當候選：團主刪掉重開同一團時，要能改連到新的團，而不是再新增一筆
+  const linkedIds = new Set([...linked.values()].filter((t) => sourceIds.has(t.camp_group_trip_id!)).map((t) => survivor(t).id))
 
   for (const source of [...sources].sort((a, b) => a.start_date.localeCompare(b.start_date))) {
     const campsite = findCampsite(source, campsites)
@@ -111,14 +134,12 @@ export function buildSyncPlan(sources: CampGroupTrip[], allLocals: SyncLocalTrip
     if (hit) {
       const local = survivor(hit)
       const dateChanged = local.trip_date !== source.start_date || (local.duration_days ?? 1) !== sourceDays(source)
-      const campsiteChanged = !isSameCampsite(source, campsite, local)
-      if (!dateChanged && !campsiteChanged) plan.unchanged.push({ source, local })
-      else {
-        const patch: SyncPatch = {
-          ...(dateChanged ? dateFields(source) : {}),
-          ...(campsiteChanged ? campsiteFields(source, campsite) : {}),
-        }
-        plan.changed.push({ source, local, campsite, dateChanged, campsiteChanged, patch })
+      const place = campsiteChange(source, campsite, local)
+      if (!dateChanged && place === 'none') plan.unchanged.push({ source, local })
+      const base = { source, local, campsite }
+      if (dateChanged) plan.changed.push({ ...base, key: `${source.id}:date`, kind: 'date', sure: true, patch: dateFields(source) })
+      if (place !== 'none') {
+        plan.changed.push({ ...base, key: `${source.id}:campsite`, kind: 'campsite', sure: place === 'sure', patch: campsiteFields(source, campsite) })
       }
       continue
     }
@@ -135,7 +156,6 @@ export function buildSyncPlan(sources: CampGroupTrip[], allLocals: SyncLocalTrip
     else plan.added.push({ source, campsite })
   }
 
-  const sourceIds = new Set(sources.map((s) => s.id))
   plan.missing = allLocals
     .filter((t) => t.camp_group_trip_id && !sourceIds.has(t.camp_group_trip_id))
     .map(survivor)
@@ -147,7 +167,7 @@ export type DuplicateChoice = 'skip' | 'new' | number // number = 連到哪一�
 export type SyncAction =
   | { kind: 'create'; label: string; data: NewCampingTrip }
   | { kind: 'update'; label: string; tripId: number; data: SyncPatch }
-  | { kind: 'link'; label: string; tripId: number; sourceId: string }
+  | { kind: 'link'; label: string; tripId: number; sourceId: string; from: string | null }
 
 function newTrip(source: CampGroupTrip, campsite: SyncCampsite | null, owner: { userId: string; familyId: string | null }): NewCampingTrip {
   return {
@@ -172,8 +192,8 @@ export function buildSyncActions(
   for (const { source, campsite } of plan.added) {
     if (choice.selected.has(source.id)) actions.push({ kind: 'create', label: source.title, data: newTrip(source, campsite, owner) })
   }
-  for (const { source, local, patch } of plan.changed) {
-    if (choice.selected.has(source.id)) actions.push({ kind: 'update', label: source.title, tripId: local.id, data: patch })
+  for (const { key, source, local, patch } of plan.changed) {
+    if (choice.selected.has(key)) actions.push({ kind: 'update', label: source.title, tripId: local.id, data: patch })
   }
   const used = new Set<number>()
   for (const { source, campsite, candidates } of plan.duplicates) {
@@ -183,11 +203,12 @@ export function buildSyncActions(
       actions.push({ kind: 'create', label: source.title, data: newTrip(source, campsite, owner) })
       continue
     }
-    if (!candidates.some((x) => x.local.id === c)) throw new Error('選到的行程不在候選清單裡')
+    const target = candidates.find((x) => x.local.id === c)?.local
+    if (!target) throw new Error('選到的行程不在候選清單裡')
     if (used.has(c)) throw new Error('同一筆行程不能連到兩個團')
     used.add(c)
     // 只記下對應關係；日期或營區不同的話，連好後會重新比對，列在「有變」讓 Tony 再決定
-    actions.push({ kind: 'link', label: source.title, tripId: c, sourceId: source.id })
+    actions.push({ kind: 'link', label: source.title, tripId: c, sourceId: source.id, from: target.camp_group_trip_id })
   }
   return actions
 }

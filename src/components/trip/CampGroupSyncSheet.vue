@@ -24,14 +24,24 @@ const errorText = ref('')
 const selected = ref(new Set<string>())
 const duplicates = ref<Record<string, DuplicateChoice>>({})
 
+const declined = new Set<string>()
+
 const reload = async () => {
   loading.value = true
   plan.value = null
   try {
     const p = await loadPlan()
     // 新增、有變預設勾選；疑似重複一律不預選，由 Tony 自己決定
-    selected.value = new Set([...p.added, ...p.changed].map((x) => x.source.id))
-    duplicates.value = {}
+    // 重新比對時保留 Tony 取消過的勾選和還沒寫入的選擇
+    selected.value = new Set([
+      ...p.added.map((x) => x.source.id),
+      ...p.changed.filter((x) => x.sure).map((x) => x.key),
+    ].filter((k) => !declined.has(k)))
+    duplicates.value = Object.fromEntries(p.duplicates.flatMap((d) => {
+      const c = duplicates.value[d.source.id]
+      const valid = c === 'new' || c === 'skip' || d.candidates.some((x) => x.local.id === c)
+      return c !== undefined && valid ? [[d.source.id, c]] : []
+    }))
     plan.value = p
   } catch (e) {
     console.error('[CampGroupSyncSheet] load error:', e)
@@ -48,7 +58,11 @@ onMounted(retry)
 
 const toggle = (id: string) => {
   const next = new Set(selected.value)
-  if (!next.delete(id)) next.add(id)
+  if (next.delete(id)) declined.add(id)
+  else {
+    next.add(id)
+    declined.delete(id)
+  }
   selected.value = next
 }
 
@@ -58,7 +72,7 @@ const takenBy = (tripId: number, sourceId: string) =>
 
 const count = computed(() => {
   if (!plan.value) return 0
-  return [...plan.value.added, ...plan.value.changed].filter((x) => selected.value.has(x.source.id)).length
+  return selected.value.size
     + Object.values(duplicates.value).filter((c) => c !== 'skip').length
 })
 
@@ -74,8 +88,10 @@ const apply = async () => {
     const done = actions.length - failed.length
     if (done) {
       success(`已同步 ${done} 筆`)
-      synced = o
+      if (unmounted) await fetchTrips(o.userId, o.familyId)
+      else synced = o
     }
+    if (unmounted) return
     if (failed.length) errorText.value = `這幾筆沒有寫入：${failed.join('、')}`
     // 剛連好的行程可能日期或營區不同，重新比對一次讓 Tony 接著決定
     if (!failed.length && !linked) return emit('close')
@@ -89,7 +105,10 @@ const apply = async () => {
 }
 // 重新載入行程會讓 App.vue 暫時卸載整頁（連同這個面板），所以等面板關掉才做
 let synced: ReturnType<typeof owner> | null = null
+// 寫入途中按上一頁離開時，由 apply 寫完後自己重新載入
+let unmounted = false
 onUnmounted(() => {
+  unmounted = true
   if (synced) fetchTrips(synced.userId, synced.familyId)
 })
 const close = () => {
@@ -174,18 +193,18 @@ const libraryNote = (c: { name: string } | null) => (c ? `連到圖鑑：${c.nam
             <section v-if="plan.changed.length">
               <h3 class="text-sm font-extrabold text-primary-900">日期或營區有變（{{ plan.changed.length }}）</h3>
               <p class="mb-1 text-xs font-semibold text-slate-500">只更新列出的項目，心得、花費、照片都不會動</p>
-              <label v-for="c in plan.changed" :key="c.source.id" class="flex min-h-11 items-start gap-3 border-b border-slate-100 py-3">
-                <input type="checkbox" :checked="selected.has(c.source.id)" :disabled="saving" class="mt-0.5 h-5 w-5 shrink-0 accent-primary-600" @change="toggle(c.source.id)" />
+              <label v-for="c in plan.changed" :key="c.key" class="flex min-h-11 items-start gap-3 border-b border-slate-100 py-3">
+                <input type="checkbox" :checked="selected.has(c.key)" :disabled="saving" class="mt-0.5 h-5 w-5 shrink-0 accent-primary-600" @change="toggle(c.key)" />
                 <span class="min-w-0 text-xs font-semibold text-slate-500">
                   <span class="block text-[15px] font-extrabold text-primary-900">{{ localCampsiteName(c.local) }}</span>
-                  <span v-if="c.dateChanged" class="block">
+                  <span v-if="c.kind === 'date'" class="block">
                     {{ localSpan(c.local) }}
                     <span class="flex items-center gap-1 font-extrabold text-primary-700"><ArrowRight class="h-3.5 w-3.5 shrink-0" aria-label="改成" />{{ sourceSpan(c.source) }}</span>
                   </span>
-                  <span v-if="c.campsiteChanged" class="block">
+                  <span v-else class="block">
                     營區：{{ localCampsiteName(c.local) }}
                     <span class="flex items-center gap-1 font-extrabold text-primary-700"><ArrowRight class="h-3.5 w-3.5 shrink-0" aria-label="改成" />{{ c.source.campsite.name }}</span>
-                    {{ libraryNote(c.campsite) }}
+                    {{ libraryNote(c.campsite) }}{{ c.sure ? '' : '。可能只是名稱寫法不同，要換再勾' }}
                   </span>
                 </span>
               </label>

@@ -26,10 +26,15 @@ export const campGroupSyncQueries = {
   // .single()：RLS 擋下或那筆已不在時是更新 0 筆、不會報錯，要求剛好一筆才算成功
   async apply(action: SyncAction): Promise<void> {
     const table = supabase.from('camping_trips')
+    // 連結時確認對應關係還跟預覽時一樣，避免蓋掉別台裝置剛連好的
+    const link = (a: Extract<SyncAction, { kind: 'link' }>) => {
+      const q = table.update({ camp_group_trip_id: a.sourceId }).eq('id', a.tripId)
+      return a.from === null ? q.is('camp_group_trip_id', null) : q.eq('camp_group_trip_id', a.from)
+    }
     const query =
       action.kind === 'create' ? table.insert([action.data])
         : action.kind === 'update' ? table.update(action.data).eq('id', action.tripId)
-          : table.update({ camp_group_trip_id: action.sourceId }).eq('id', action.tripId).is('camp_group_trip_id', null)
+          : link(action)
     const { error } = await query.select('id').single()
     if (error) throw error
   },

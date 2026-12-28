@@ -42,7 +42,7 @@ describe('buildSyncPlan', () => {
     expect(plan.added).toEqual([])
     expect(plan.duplicates[0]!.candidates).toMatchObject([{ local: { id: 1 }, sameName: true }])
     expect(buildSyncActions(plan, pick(), owner)).toEqual([])
-    expect(buildSyncActions(plan, pick([], { a: 1 }), owner)).toEqual([{ kind: 'link', label: '楓林谷團', tripId: 1, sourceId: 'a' }])
+    expect(buildSyncActions(plan, pick([], { a: 1 }), owner)).toEqual([{ kind: 'link', label: '楓林谷團', tripId: 1, sourceId: 'a', from: null }])
     expect(buildSyncActions(plan, pick([], { a: 'new' }), owner)).toMatchObject([{ kind: 'create' }])
   })
 
@@ -87,6 +87,32 @@ describe('buildSyncPlan', () => {
     ], [])
     expect(plan.unchanged[0]!.local.id).toBe(2)
     expect(plan.duplicates).toEqual([])
+  })
+})
+
+describe('審查抓到的情況', () => {
+  it('團主刪掉重開同一團：列為疑似重複、可以改連，不會預設新增第二筆', () => {
+    const plan = buildSyncPlan([{ ...maple, id: 'b' }], [local(1, '2026-11-14', 2, '楓林谷', { camp_group_trip_id: 'a' })], [])
+    expect(plan.added).toEqual([])
+    expect(buildSyncActions(plan, pick([], { b: 1 }), owner)).toMatchObject([{ kind: 'link', tripId: 1, sourceId: 'b', from: 'a' }])
+  })
+  it('合併兩次以上也要找到最後留下的那筆，否則會改到看不見的行程', () => {
+    const plan = buildSyncPlan([maple], [
+      local(1, '2026-11-14', 2, '楓林谷', { camp_group_trip_id: 'a', merged_into_id: 2 }),
+      local(2, '2026-11-14', 2, '楓林谷', { merged_into_id: 3 }),
+      local(3, '2026-11-21', 2, '楓林谷'),
+    ], [])
+    expect(plan.changed).toMatchObject([{ kind: 'date', local: { id: 3 } }])
+  })
+  it('本地已連圖鑑、來源對不到圖鑑時不預選，避免清掉正確的營區；日期可以單獨更新', () => {
+    const plan = buildSyncPlan([maple], [local(1, '2026-11-21', 2, '逗點', { camp_group_trip_id: 'a', campsite_id: 9 })], [])
+    expect(plan.changed).toMatchObject([{ kind: 'date', sure: true }, { kind: 'campsite', sure: false }])
+    expect(buildSyncActions(plan, pick(['a:date']), owner)).toMatchObject([{ data: { trip_date: '2026-11-14', duration_days: 2 } }])
+  })
+  it('名稱互相包含但不相同：要列出來，不能當成沒有變化', () => {
+    const plan = buildSyncPlan([src('a', '2026-11-14', '2026-11-15', '皇后鎮森林')], [local(1, '2026-11-14', 2, '森林', { camp_group_trip_id: 'a' })], [])
+    expect(plan.unchanged).toEqual([])
+    expect(plan.changed).toMatchObject([{ kind: 'campsite', sure: false }])
   })
 })
 

@@ -14,7 +14,7 @@ const checkedUserId = ref<string | null>(null)
 
 export function useCampGroupSync() {
   const { userId } = useAuth()
-  const { familyId } = useUserProfile()
+  const { userProfile, familyId } = useUserProfile()
 
   const canSync = () => !!userId() && allowedUserId.value === userId()
 
@@ -34,6 +34,8 @@ export function useCampGroupSync() {
   const owner = () => {
     const uid = userId()
     if (!uid) throw new Error('請重新登入')
+    // 個人資料沒載到時不能當成「沒有家庭」：會漏看家人建的行程而重複新增，新行程家人也看不到
+    if (!userProfile.value) throw new Error('個人資料還沒載入，請重新整理頁面再試')
     return { userId: uid, familyId: familyId() ?? null }
   }
 
