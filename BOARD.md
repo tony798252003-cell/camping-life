@@ -2,9 +2,9 @@
 更新：2026-12-28
 
 ## 等你決定
+- #1 從團露同步行程 — 請 Tony 先備份、再到 Supabase 執行加欄位的 SQL（supabase/migrations/20261228000000_trips_camp_group_id.sql）— 做完後：db:types、合併部署、正式站驗收 — 詳細：board/1.md
 
 ## 進行中
-- #1 從團露同步行程 — 階段：開發（假資料已通，等 CampGroup 介面定稿）— 下一步：Tony 備份並執行 SQL、設環境變數；接真資料 — 詳細：board/1.md
 
 ## 待辦
 

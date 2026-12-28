@@ -1,9 +1,9 @@
 import type { CampGroupTrip } from '../../src/types/campGroup.js'
 import { HttpError, json } from './http.js'
 
-// 介面名稱以 CampGroup 定稿為準，要改只改這兩個常數
-const RPC_NAME = 'camping_life_trips'
-const SECRET_PARAM = 'p_secret'
+// 介面說明：camp-group repo 的 docs/trip-sync-api.md
+const RPC_NAME = 'sync_trips'
+const SECRET_PARAM = 'p_key'
 const TIMEOUT_MS = 10000
 
 export interface CampGroupEnv {
@@ -86,7 +86,8 @@ export async function campGroupTrips(
     console.error('camp-group: fetch failed', e instanceof Error ? e.name : 'unknown')
     throw new HttpError(502, '連不上團露網站，請稍後再試')
   }
-  if (!res.ok) {
+  // 只有 200 且內容是陣列才算成功；其他都不能當成「沒有團」
+  if (res.status !== 200) {
     // 只記狀態碼，不記回應內容
     console.error('camp-group: rpc status', res.status)
     throw new HttpError(502, '團露網站拒絕或暫時無法回應')

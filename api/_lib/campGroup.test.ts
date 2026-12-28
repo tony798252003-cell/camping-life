@@ -46,6 +46,12 @@ describe('資料邊界', () => {
     expect(JSON.stringify(log.mock.calls)).not.toContain('s3cret')
     log.mockRestore()
   })
+  it('照 CampGroup 定稿呼叫：sync_trips、只帶 p_key（多帶參數會被回 404）', async () => {
+    const f = vi.fn(async (_u: string, _i: RequestInit) => new Response('[]', { status: 200 }))
+    expect(await (await call('tony', {}, env, f)).json()).toEqual({ trips: [] })
+    expect(f.mock.calls[0]![0]).toBe('https://cg.test/rest/v1/rpc/sync_trips')
+    expect(JSON.parse(f.mock.calls[0]![1].body as string)).toEqual({ p_key: 's3cret' })
+  })
   it('任何一筆壞掉就整批拒絕，不能默默少一筆', () => {
     // 少一筆會被預覽誤報成「來源已經沒有這團」
     expect(() => parseCampGroupTrips([row, { ...row, id: 'x' }])).toThrow()
