@@ -1,8 +1,8 @@
 # 看板：camping-life
-更新：2026-12-28
+更新：2026-12-29
 
 ## 等你決定
-- #1 從團露同步行程 — 請 Tony 先備份、再到 Supabase 執行加欄位的 SQL（supabase/migrations/20261228000000_trips_camp_group_id.sql）— 做完後：db:types、合併部署、正式站驗收 — 詳細：board/1.md
+- #1 從團露同步行程 — 請 Tony 在正式站「行程」頁按「同步團露」，看預覽並確認寫入（只有 Tony 的帳號能操作）— 看過說可以才移到完成 — 詳細：board/1.md
 
 ## 進行中
 
