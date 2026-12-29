@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useTrips } from '../composables/useTrips'
 import { useTripModal } from '../composables/useTripModal'
+import { useCampGroupSync } from '../composables/useCampGroupSync'
 import MapView from './MapView.vue'
-import { Map, List, Search } from 'lucide-vue-next'
+import CampGroupSyncSheet from './trip/CampGroupSyncSheet.vue'
+import { Map, List, Search, RefreshCw } from 'lucide-vue-next'
 import { todayYmd } from '../utils/dateRange'
 import {
   tripYears, summarizeYear, searchTrips, groupTimeline, upcomingBadge,
@@ -11,6 +13,10 @@ import {
 
 const { trips, loading } = useTrips()
 const { openEdit } = useTripModal()
+const { canSync, checkAccess } = useCampGroupSync()
+
+const syncOpen = ref(false)
+onMounted(checkAccess)
 
 const viewMode = ref<'list' | 'map'>('list')
 const query = ref('')
@@ -50,6 +56,16 @@ const dateParts = (t: (typeof trips.value)[number]) => ({
     <div class="sticky top-0 bg-white/80 backdrop-blur-md z-20 px-4 py-4 border-b border-primary-100 flex items-center justify-between supports-[backdrop-filter]:bg-white/60">
       <h1 class="text-2xl font-black text-primary-900 tracking-tight">我的足跡</h1>
 
+      <div class="flex items-center gap-2">
+      <button
+        v-if="canSync()"
+        type="button"
+        class="h-11 px-3 flex items-center gap-1.5 rounded-xl border border-primary-100 bg-white text-[13px] font-extrabold text-primary-700 whitespace-nowrap active:scale-[0.97] transition-transform"
+        @click="syncOpen = true"
+      >
+        <RefreshCw class="w-4 h-4" />同步團露
+      </button>
+
       <!-- View Toggle (List/Map) -->
       <div class="bg-surface-100 p-1 rounded-xl flex items-center border border-primary-100">
         <button
@@ -69,7 +85,10 @@ const dateParts = (t: (typeof trips.value)[number]) => ({
           <Map class="w-5 h-5" />
         </button>
       </div>
+      </div>
     </div>
+
+    <CampGroupSyncSheet v-if="syncOpen" @close="syncOpen = false" />
 
     <div v-if="viewMode === 'map'" class="h-[70vh] w-full relative">
        <MapView :trips="trips" />
