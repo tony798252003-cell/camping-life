@@ -6,6 +6,7 @@
 ## 進行中
 
 ## 待辦
+- #2 備份補上家庭清單 — `scripts/backup/restoreCore.ts` 的 `RESTORE_ORDER` 沒有 `family_lists`、`family_list_items`，這兩張表目前沒有被備份 — 驗收：備份輸出有這兩張表且筆數驗證通過，還原順序正確；順便核對其他漏掉的表
 
 ## 完成
 - #1 從團露同步行程 — 2026-12-29 上線，Tony 用真資料寫入並確認結果正確 — 正式站「行程」頁「同步團露」— 詳細：board/1.md
